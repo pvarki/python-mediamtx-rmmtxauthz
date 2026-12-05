@@ -16,6 +16,8 @@ in use, including TAK clients and camera encoders, and check HTTPS playback
 and WebRTC signaling separately. Test SRT publishing with its configured
 passphrase independently of the TLS rollout.
 
+TAK ICU and UAS Tool client checks are still pending.
+
 
 Docker
 ------
