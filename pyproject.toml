@@ -1,6 +1,6 @@
 [project]
 name = "rmmtxauthz"
-version = "1.7.4+261205"
+version = "1.7.3+261205"
 description = "Do HTTP based authz for MediaMTX"
 authors = [{ name = "Eero af Heurlin", email = "eero.afheurlin@iki.fi" }]
 license = "MIT"
