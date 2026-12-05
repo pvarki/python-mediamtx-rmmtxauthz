@@ -9,7 +9,7 @@ then
   echo "First run already cone"
 else
   # Do the normal init
-  /kw_product_init init /pvarki/kraftwerk-init.json
+  /kw_product_init init --keytype RSA /pvarki/kraftwerk-init.json
   # FIXME: This should be done natively in the FastAPI app
   #/kw_product_init ready --productname "rmmtxauthz" --apiurl "https://api.example.com:8443/"  --userurl "https://example.com/"  /pvarki/kraftwerk-init.json
   date -u +"%Y%m%dT%H%M" >/data/persistent/firstrun.done
