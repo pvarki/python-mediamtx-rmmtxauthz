@@ -6,7 +6,7 @@ from rmmtxauthz.config import RMMTXSettings
 
 def test_version() -> None:
     """Make sure version matches expected"""
-    assert __version__ == "1.7.2+261031"
+    assert __version__ == "1.7.4+261205"
 
 
 def test_config() -> None:
