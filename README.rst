@@ -4,6 +4,18 @@ rmmtxauthz
 
 Do HTTP based authz for MediaMTX
 
+TLS migration
+-------------
+
+Keep TLS 1.2 and classical TLS 1.3 key exchange available while clients are
+being verified. Prefer ``X25519MLKEM768`` when the client offers it. Retire
+TLS 1.2 once supported publishers and viewers work over TLS 1.3. Retire
+classical-only groups once those same clients can publish or play a stream
+against a hybrid-only listener. Check RTSPS and RTMPS for the client versions
+in use, including TAK clients and camera encoders, and check HTTPS playback
+and WebRTC signaling separately. Test SRT publishing with its configured
+passphrase independently of the TLS rollout.
+
 
 Docker
 ------
