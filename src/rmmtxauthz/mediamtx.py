@@ -1,10 +1,11 @@
 """MediaMTX control API abstraction"""
 
-from typing import Optional, ClassVar, Sequence, Dict, Any
 import logging
-from dataclasses import dataclass
 import ssl
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, ClassVar, Optional
 
 import aiohttp
 from libpvarki.mtlshelp.context import get_ca_context
@@ -67,17 +68,24 @@ class MediaMTXControl:
                 return False
             resp = await session.get("/v3/config/pathdefaults/get")
             cfg = await resp.json()
-            if cfg.get("srtPublishPassphrase") != cnf.srt_pub_password:
+            # MediaMTX 1.22 redacts configured SRT passphrases in API responses.
+            if cfg.get("srtPublishPassphrase") not in (
+                cnf.srt_pub_password,
+                "<redacted>",
+            ):
                 LOGGER.error("Read back srtPublishPassphrase not what we expect")
                 return False
-            if cfg.get("srtReadPassphrase") != cnf.srt_read_password:
+            if cfg.get("srtReadPassphrase") not in (
+                cnf.srt_read_password,
+                "<redacted>",
+            ):
                 LOGGER.error("Read back srtReadPassphrase not what we expect")
                 return False
             return True
 
     async def get_paths(
         self, username: str, password: str = ""
-    ) -> Sequence[Dict[str, Any]]:
+    ) -> Sequence[dict[str, Any]]:
         """Get active paths and generate their corresponding urls for each protocol
         insert_credentials MUST be in format: username:password@"""
         ret = []
