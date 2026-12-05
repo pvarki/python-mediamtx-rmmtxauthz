@@ -68,7 +68,8 @@ class MediaMTXControl:
                 return False
             resp = await session.get("/v3/config/pathdefaults/get")
             cfg = await resp.json()
-            # MediaMTX 1.22 redacts configured SRT passphrases in API responses.
+            # MediaMTX 1.22 redacts configured passphrases. The marker confirms
+            # presence, so only the successful PATCH acknowledges the new values.
             if cfg.get("srtPublishPassphrase") not in (
                 cnf.srt_pub_password,
                 "<redacted>",
