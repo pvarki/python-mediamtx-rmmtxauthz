@@ -5,11 +5,9 @@ from typing import Self
 import logging
 import functools
 
-from sqlmodel import Field, select
+from sqlmodel import Field
 
 from .base import ORMBaseModel
-from .engine import EngineWrapper
-from .errors import NotFound, Deleted
 from .user import generate_code
 
 LOGGER = logging.getLogger(__name__)
@@ -33,11 +31,4 @@ class Product(ORMBaseModel, table=True):
     @classmethod
     async def by_cn(cls, certcn: str, allow_deleted: bool = False) -> Self:
         """Get by certcn"""
-        with EngineWrapper.get_session() as session:
-            statement = select(cls).where(cls.certcn == certcn)
-            obj = session.exec(statement).first()
-        if not obj:
-            raise NotFound()
-        if obj.deleted and not allow_deleted:
-            raise Deleted()
-        return obj
+        return await cls._lookup(allow_deleted, certcn=certcn)
