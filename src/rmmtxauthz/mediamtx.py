@@ -160,6 +160,23 @@ class MediaMTXControl:
                 return False
             return True
 
+    async def list_paths(self) -> list[dict[str, Any]]:
+        """Read path metadata without building credential-bearing playback URLs."""
+        items = []
+        async with self.get_session() as session:
+            page = 0
+            while True:
+                async with session.get(
+                    "/v3/paths/list",
+                    params={"itemsPerPage": 1000, "page": page},
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as resp:
+                    payload = await resp.json()
+                items.extend(payload["items"])
+                page += 1
+                if page >= payload["pageCount"] or not payload["items"]:
+                    return items
+
     async def get_paths(
         self, username: str, password: str = ""
     ) -> Sequence[dict[str, Any]]:
@@ -167,26 +184,23 @@ class MediaMTXControl:
         insert_credentials MUST be in format: username:password@"""
         ret = []
         cnf = RMMTXSettings.singleton()
-        async with self.get_session() as session:
-            resp = await session.get("/v3/paths/list", params={"itemsPerPage": 1000})
-            payload = await resp.json()
-            for plitem in payload["items"]:
-                path = f"/{plitem['name']}"
-                item = {
-                    "path": path,
-                    "urls": {},
-                }
-                for pname, pinfo in cnf.protocols.items():
-                    if pname == "rtmps":
-                        url = f"{pinfo.proto}://{cnf.mtx_address}:{pinfo.port}{path}?user={username}&pass={password}"
-                    elif pname == "srt":
-                        clean_path = path.lstrip("/")
-                        url = (
-                            f"{pinfo.proto}://{cnf.mtx_address}:{pinfo.port}"
-                            f"?streamid=read:{clean_path}:{username}:{password}&passphrase={cnf.srt_read_password}"
-                        )
-                    else:
-                        url = f"{pinfo.proto}://{username}:{password}@{cnf.mtx_address}:{pinfo.port}{path}"
-                    item["urls"][pname] = url  # type: ignore[index]
-                ret.append(item)
+        for plitem in await self.list_paths():
+            path = f"/{plitem['name']}"
+            item = {
+                "path": path,
+                "urls": {},
+            }
+            for pname, pinfo in cnf.protocols.items():
+                if pname == "rtmps":
+                    url = f"{pinfo.proto}://{cnf.mtx_address}:{pinfo.port}{path}?user={username}&pass={password}"
+                elif pname == "srt":
+                    clean_path = path.lstrip("/")
+                    url = (
+                        f"{pinfo.proto}://{cnf.mtx_address}:{pinfo.port}"
+                        f"?streamid=read:{clean_path}:{username}:{password}&passphrase={cnf.srt_read_password}"
+                    )
+                else:
+                    url = f"{pinfo.proto}://{username}:{password}@{cnf.mtx_address}:{pinfo.port}{path}"
+                item["urls"][pname] = url  # type: ignore[index]
+            ret.append(item)
         return ret
