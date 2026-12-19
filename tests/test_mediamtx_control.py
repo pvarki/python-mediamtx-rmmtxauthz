@@ -110,3 +110,28 @@ async def test_srt_passphrase_readback(
         "/v3/config/pathdefaults/patch", json=expected, raise_for_status=False
     )
     session.get.assert_awaited_once_with("/v3/config/pathdefaults/get")
+
+
+@pytest.mark.asyncio
+async def test_list_paths_paginates_without_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Collect every control page without generating direct playback URLs."""
+    session = MagicMock()
+    session.__aenter__.return_value = session
+    pages = []
+    for name in ("cam1", "cam2"):
+        page = MagicMock()
+        page.__aenter__.return_value.json = AsyncMock(
+            return_value={"pageCount": 2, "items": [{"name": name}]}
+        )
+        pages.append(page)
+    session.get.side_effect = pages
+    api = MediaMTXControl()
+    monkeypatch.setattr(api, "get_session", lambda: session)
+
+    assert await api.list_paths() == [{"name": "cam1"}, {"name": "cam2"}]
+    assert [call.kwargs["params"]["page"] for call in session.get.call_args_list] == [
+        0,
+        1,
+    ]
