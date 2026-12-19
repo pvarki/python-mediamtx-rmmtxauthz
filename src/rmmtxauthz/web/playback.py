@@ -13,15 +13,16 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from libpvarki.middleware import MTLSHeader
 from libpvarki.mtlshelp.context import get_ca_context
+from starlette.config import Config
 from starlette.responses import StreamingResponse
 
 from ..config import RMMTXSettings
 from ..db.errors import NotFound
 from ..db.user import User
 from ..mediamtx import MediaMTXControl
-from .userdirect import get_callsign
 
 playback_router = APIRouter(dependencies=[Depends(MTLSHeader(auto_error=True))])
+MTLS = Config()
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 SEGMENT = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._~-]+")
 HLS_FILE = re.compile(r"[a-zA-Z0-9_-]+\.(?:m3u8|mp4|ts)")
@@ -42,10 +43,25 @@ def playback_session() -> aiohttp.ClientSession:
 
 async def viewer(request: Request) -> User:
     """Use the same active account and read permissions as direct MediaMTX playback."""
-    if not request.state.mtlsdn.get("CN"):
+    # MTLSHeader also accepts direct certificates and lateral mesh peers on legacy routes.
+    peers = request.headers.getlist(
+        MTLS("MTLS_L5D_HEADER_NAME", default="l5d-client-id")
+    )
+    trusted = MTLS("MTLS_TRUSTED_INGRESS_IDENTITIES", default="").split(",")
+    callsign = request.state.mtlsdn.get("CN")
+    if (
+        not MTLS("MTLS_TRUST_L5D", cast=bool, default=False)
+        or len(peers) != 1
+        or peers[0] not in {peer.strip() for peer in trusted if peer.strip()}
+        or not callsign
+        or not callsign.strip()
+        or "," in callsign
+        or request.headers.getlist("Callsign-Valid") != ["true"]
+        or request.headers.getlist("Callsign") != [callsign]
+    ):
         raise HTTPException(403)
     try:
-        return await User.by_username(get_callsign(request))
+        return await User.by_username(callsign)
     except NotFound as exc:
         raise HTTPException(403) from exc
 
@@ -103,7 +119,7 @@ async def upstream(
     """Only reach the colocated MediaMTX listeners, verifying their configured TLS name."""
     config = RMMTXSettings.singleton()
     listener = config.protocols.get(protocol)
-    if not listener or not valid_path(path):
+    if not listener:
         raise HTTPException(404)
     headers = {"Content-Type": request.headers["content-type"]} if body else {}
     if "range" in request.headers and protocol == "hls":
@@ -238,6 +254,8 @@ async def close_whep(
     request: Request, user: Viewer, stream: str, token: str
 ) -> Response:
     """Release a WHEP session owned by this viewer."""
+    if not valid_path(stream):
+        raise HTTPException(404)
     session_id = open_session(session_key(user, stream, "webrtc"), token)
     async with await upstream(
         request, user, "webrtc", f"{stream}/whep/{session_id}", {}
