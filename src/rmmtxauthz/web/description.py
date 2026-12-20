@@ -8,10 +8,17 @@ from libpvarki.middleware import MTLSHeader
 from libpvarki.schemas.product import ProductDescription
 from pydantic import BaseModel, Field
 
+from ..config import RMMTXSettings
 from .usercrud import comes_from_rm
 
 router = APIRouter(dependencies=[Depends(MTLSHeader(auto_error=True))])
 router_v2 = APIRouter(dependencies=[Depends(MTLSHeader(auto_error=True))])
+
+
+def guide_url(language: str) -> str:
+    """The product guide in the given language, under the configured docs address"""
+    base = RMMTXSettings.singleton().docs_base_url.rstrip("/")
+    return f"{base}/{language}/guides/mtx-guide"
 
 
 class ProductComponent(BaseModel):
@@ -84,7 +91,7 @@ async def return_product_description_extended(
             icon="/ui/mtx/mtxlogo.svg",
             description="Videon suoratoistopalvelu",
             language=language,
-            docs="https://docs.opendefence.fi/fi/guides/mtx-guide",
+            docs=guide_url("fi"),
             component=ProductComponent(
                 type="component", ref=f"/ui/{shortname}/remoteEntry.js"
             ),
@@ -96,7 +103,7 @@ async def return_product_description_extended(
             icon="/ui/mtx/mtxlogo.svg",
             description="Videoströmningstjänst",
             language=language,
-            docs="https://docs.opendefence.fi/sv/guides/mtx-guide",
+            docs=guide_url("sv"),
             component=ProductComponent(
                 type="component", ref=f"/ui/{shortname}/remoteEntry.js"
             ),
@@ -107,7 +114,7 @@ async def return_product_description_extended(
         icon="/ui/mtx/mtxlogo.svg",
         description="Video streaming service",
         language=language,
-        docs="https://docs.opendefence.fi/en/guides/mtx-guide",
+        docs=guide_url("en"),
         component=ProductComponent(
             type="component", ref=f"/ui/{shortname}/remoteEntry.js"
         ),

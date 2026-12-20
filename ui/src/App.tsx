@@ -15,6 +15,7 @@ import enLang from "./locales/en.json";
 import fiLang from "./locales/fi.json";
 import svLang from "./locales/sv.json";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { setDocsBaseUrl } from "./lib/docs";
 import { MetaData, MetaProvider } from "./lib/metadata";
 import { BroadcastWizard } from "./components/BroadcastWizard";
 import { OnboardingHandler } from "./components/OnboardingHandler";
@@ -86,6 +87,21 @@ export default ({ meta }: Props) => {
       i18n.addResourceBundle("sv", PRODUCT_SHORTNAME, svLang);
 
       await i18n.loadNamespaces(PRODUCT_SHORTNAME);
+
+      // The container writes this file at start, see docker/entrypoint.sh.
+      // Without it the guide links stay on the public docs site.
+      try {
+        const response = await fetch("/ui/mtx/config.json", {
+          cache: "no-store",
+        });
+        if (response.ok) {
+          const config = (await response.json()) as { docsBaseUrl?: string };
+          if (config.docsBaseUrl) setDocsBaseUrl(config.docsBaseUrl);
+        }
+      } catch (error) {
+        console.warn("Could not read the UI config, using defaults:", error);
+      }
+
       setReady(true);
     }
 

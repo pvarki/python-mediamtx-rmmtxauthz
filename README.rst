@@ -18,6 +18,15 @@ passphrase independently of the TLS rollout.
 
 TAK ICU and UAS Tool client checks are still pending.
 
+Docs address
+------------
+
+The guide links of the product description and of the broadcast wizard start
+with ``RMMTX_DOCS_BASE_URL`` (default ``https://docs.opendefence.fi``). Set it
+in the container environment for a deployment that cannot reach the public
+site and has its own copy of the docs. The pages must be at the same paths as
+on the public site.
+
 
 Docker
 ------
