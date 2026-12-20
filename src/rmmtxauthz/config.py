@@ -114,6 +114,11 @@ class RMMTXSettings(BaseSettings):
         description="Valid tool components for users (path format PREFIX/TOOL/CALLSIGN)",
     )
 
+    docs_base_url: str = Field(
+        default="https://docs.opendefence.fi",
+        description="Start of the guide links. A deployment that cannot reach the public site names its own copy",
+    )
+
     model_config = SettingsConfigDict(env_prefix="RMMTX_", extra="ignore")
 
     _singleton: ClassVar[Optional["RMMTXSettings"]] = None

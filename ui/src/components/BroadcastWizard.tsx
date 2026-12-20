@@ -15,6 +15,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { useCredentials } from "@/hooks/useCredentials";
 import { useSrtPasswords } from "@/hooks/useSrtPasswords";
+import { docsUrl } from "@/lib/docs";
 import { getStreamDomain, maskStreamUrl } from "@/lib/stream-utils";
 import { Credentials, SrtPasswords } from "@/model/stream-config";
 
@@ -245,7 +246,7 @@ function UasToolStoreBadge() {
 
 function GuideLink({ toolKey }: { toolKey: Exclude<Tool, "advanced"> }) {
   const { t } = useTranslation(PRODUCT_SHORTNAME);
-  const guideUrl = t(`broadcast.${toolKey}_guide_url`);
+  const guideUrl = docsUrl(t(`broadcast.${toolKey}_guide_url`));
 
   return (
     <div className="pt-3 border-t border-border">
