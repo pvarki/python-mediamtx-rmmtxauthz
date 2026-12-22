@@ -2,6 +2,8 @@
 
 import logging
 import uuid
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +12,7 @@ from libpvarki.schemas.product import UserCRUDRequest
 from rmmtxauthz.db.user import User, generate_code
 from rmmtxauthz.db.errors import Deleted
 from rmmtxauthz.db.engine import EngineWrapper
+from rmmtxauthz.mediamtx import MediaMTXControl
 
 LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +56,30 @@ async def test_normal_crud(
 
     with pytest.raises(Deleted):
         _dbuser = await User.by_rmuuid(user.uuid)
+
+
+def test_retry_revocation(
+    testclient: TestClient,
+    crudrequest: UserCRUDRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Block new access before disconnecting. Retry using the stored account name."""
+    user = User(rmuuid=uuid.UUID(crudrequest.uuid), username="stored")
+    lookup = AsyncMock(return_value=user)
+    monkeypatch.setattr(User, "by_rmuuid", lookup)
+    delete = AsyncMock()
+    monkeypatch.setattr(User, "delete", delete)
+    disconnect = AsyncMock(side_effect=[TimeoutError(), None])
+    monkeypatch.setattr(MediaMTXControl, "disconnect_user", disconnect)
+    revoked = "/api/v1/users/revoked"
+    assert testclient.post(revoked, json=crudrequest.model_dump()).status_code == 502
+    delete.assert_awaited_once()
+    user.deleted = datetime.now(UTC)
+    assert testclient.post(revoked, json=crudrequest.model_dump()).status_code == 200
+    lookup.assert_awaited_with(crudrequest.uuid, allow_deleted=True)
+    delete.assert_awaited_once()
+    assert disconnect.await_count == 2
+    disconnect.assert_awaited_with("stored")
 
 
 @pytest.mark.asyncio

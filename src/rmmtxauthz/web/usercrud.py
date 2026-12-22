@@ -3,6 +3,7 @@
 import logging
 import uuid
 
+import aiohttp
 from fastapi import APIRouter, Depends, Request, HTTPException
 from libpvarki.middleware import MTLSHeader
 from libpvarki.schemas.product import UserCRUDRequest
@@ -68,10 +69,15 @@ async def user_revoked(
 ) -> OperationResultResponse:
     """Device cert was revoked"""
     comes_from_rm(request)
-    dbuser = await User.by_rmuuid(user.uuid)
-    await dbuser.delete()
-    result = OperationResultResponse(success=True)
-    return result
+    # Block new sessions first. A retry must still disconnect existing sessions.
+    dbuser = await User.by_rmuuid(user.uuid, allow_deleted=True)
+    if dbuser.deleted is None:
+        await dbuser.delete()
+    try:
+        await MediaMTXControl.singleton().disconnect_user(dbuser.username)
+    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as exc:
+        raise HTTPException(502) from exc
+    return OperationResultResponse(success=True)
 
 
 @crudrouter.post("/promoted")

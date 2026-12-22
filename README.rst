@@ -18,6 +18,15 @@ passphrase independently of the TLS rollout.
 
 TAK ICU and UAS Tool client checks are still pending.
 
+User revocation
+---------------
+
+Revocation blocks new requests first. It then uses the MediaMTX control API
+to close the user's read and publish sessions. This includes HLS, WebRTC,
+RTSP, RTSPS, RTMP, RTMPS, SRT and MoQ. Use MediaMTX 1.22.1 or later.
+If the API fails, the account stays revoked. Repeat the revocation request
+to retry session cleanup.
+
 Docs address
 ------------
 
