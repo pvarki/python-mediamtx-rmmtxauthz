@@ -16,6 +16,7 @@ from libpvarki.mtlshelp.context import get_ca_context
 from starlette.config import Config
 from starlette.responses import StreamingResponse
 
+from . import mediamtx_errors
 from ..config import RMMTXSettings
 from ..db.errors import NotFound
 from ..db.user import User
@@ -78,10 +79,8 @@ def valid_path(path: str) -> bool:
 async def streams(user: Viewer, response: Response) -> list[str]:
     """All active RM users may read all paths under check_rmuser's read policy."""
     response.headers.update(PRIVATE)
-    try:
+    with mediamtx_errors():
         paths = await MediaMTXControl.singleton().list_paths()
-    except (aiohttp.ClientError, TimeoutError) as exc:
-        raise HTTPException(502) from exc
     return sorted(
         item["name"]
         for item in paths
@@ -125,7 +124,7 @@ async def upstream(
     if "range" in request.headers and protocol == "hls":
         headers["Range"] = request.headers["range"]
     client: aiohttp.ClientSession = request.app.state.playback
-    try:
+    with mediamtx_errors():
         result = await client.request(
             request.method,
             f"https://127.0.0.1:{listener.port}/{path}",
@@ -136,8 +135,6 @@ async def upstream(
             headers=headers,
             allow_redirects=False,
         )
-    except (aiohttp.ClientError, TimeoutError) as exc:
-        raise HTTPException(502) from exc
     if result.status not in (200, 201, 204, 206):
         result.release()
         if result.status in (401, 403):
@@ -192,10 +189,11 @@ async def hls(request: Request, user: Viewer, stream: str, filename: str) -> Res
         token = None
     elif token:
         params = {"session": open_session(key, token)}
-        for name in ("_HLS_msn", "_HLS_part", "_HLS_skip"):
+        # Delta playlists can skip startup gaps that we removed from the previous playlist.
+        for name in ("_HLS_msn", "_HLS_part"):
             if name in request.query_params:
                 value = request.query_params[name]
-                if not re.fullmatch(r"[0-9]{1,20}|YES|v2", value):
+                if not re.fullmatch(r"[0-9]{1,20}", value):
                     raise HTTPException(400)
                 params[name] = value
     else:
@@ -203,7 +201,8 @@ async def hls(request: Request, user: Viewer, stream: str, filename: str) -> Res
     result = await upstream(request, user, "hls", f"{stream}/{filename}", params)
     if filename.endswith(".m3u8"):
         async with result:
-            content = playlist(await result.text(), key, token)
+            with mediamtx_errors():
+                content = playlist(await result.text(), key, token)
             return Response(
                 content, headers=PRIVATE, media_type="application/vnd.apple.mpegurl"
             )
@@ -241,8 +240,10 @@ async def whep(request: Request, user: Viewer, stream: str) -> Response:
             raise HTTPException(502)
         token = key.encrypt(session_id.encode()).decode()
         headers = PRIVATE | {"Location": f"{request.url.path}/{token}"}
+        with mediamtx_errors():
+            answer = await result.read()
         return Response(
-            await result.read(),
+            answer,
             status_code=201,
             headers=headers,
             media_type="application/sdp",
