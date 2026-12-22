@@ -14,8 +14,6 @@ from rmmtxauthz.db.engine import EngineWrapper
 from rmmtxauthz.mediamtx import MediaMTXControl
 from rmmtxauthz.config import RMMTXSettings
 
-LOGGER = logging.getLogger(__name__)
-
 
 @pytest.fixture(scope="module")
 def valid_user(dbinstance: None) -> Generator[User, None, None]:
@@ -59,6 +57,32 @@ def test_no_password(unauth_testclient: TestClient) -> None:
     assert resp.status_code == 401
 
 
+def test_auth_logs_hide_credentials(
+    unauth_testclient: TestClient, valid_user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Keep the stream path, but never log the password or raw query."""
+    path = "live/icu/other"
+    query = f"user={valid_user.username}&pass={valid_user.mtxpassword}&token={generate_code()}"
+    with caplog.at_level(logging.DEBUG, logger="rmmtxauthz.web.mediamtx"):
+        response = unauth_testclient.post(
+            "/api/v1/mediamtx/auth",
+            json={
+                "user": valid_user.username,
+                "password": valid_user.mtxpassword,
+                "action": "publish",
+                "path": f"{path}?{query}",
+                "query": query,
+            },
+        )
+    assert response.status_code == 403
+    records = [r for r in caplog.records if r.name == "rmmtxauthz.web.mediamtx"]
+    assert any(r.levelno == logging.DEBUG for r in records)
+    audit = next(r.authreq for r in records if hasattr(r, "authreq"))
+    assert audit["path"] == path
+    assert audit["password"] == audit["query"] == "REDACTED"
+    assert all(valid_user.mtxpassword not in r.getMessage() for r in records)
+
+
 def test_wrong_password(unauth_testclient: TestClient, valid_user: User) -> None:
     """Test without password"""
     resp = unauth_testclient.post(
@@ -81,7 +105,6 @@ def test_real_data(unauth_testclient: TestClient, valid_user: User) -> None:
         valid_user.mtxpassword,  # pragma: allowlist secret
     )
     payload = json.loads(content)
-    LOGGER.debug("POSTing '{}'".format(payload))
     resp = unauth_testclient.post(
         "/api/v1/mediamtx/auth",
         json=payload,

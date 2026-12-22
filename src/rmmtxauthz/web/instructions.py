@@ -47,7 +47,7 @@ async def user_intructions(
 
     if not instructions_json_file.is_file():
         reason = "mediamtx json rune is missing from server."
-        LOGGER.error("{} : {}".format(request.url, reason))
+        LOGGER.error("%s %s", request.url.path, reason)
         raise HTTPException(status_code=500, detail=reason)
 
     instructions_data = json.loads(instructions_json_file.read_text(encoding="utf-8"))
