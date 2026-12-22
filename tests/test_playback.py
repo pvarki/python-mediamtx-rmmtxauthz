@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import aiohttp
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -140,7 +141,9 @@ def test_hls(
     assert args.kwargs["params"] == {"cookieCheck": "1"}
     assert not args.kwargs["allow_redirects"]
     result.text.return_value = f'#EXTM3U\n#EXT-X-MAP:URI="video_init.mp4?session={session_id}"\nvideo_seg0.mp4?session={session_id}\n'
-    response = client.get(hls + variant + "&_HLS_msn=3&_HLS_part=0&pass=ignored")
+    response = client.get(
+        hls + variant + "&_HLS_msn=3&_HLS_part=0&_HLS_skip=YES&pass=ignored"
+    )
     assert response.status_code == 200 and session_id not in response.text
     assert call.await_args.kwargs["params"] == {
         "session": session_id,
@@ -154,6 +157,38 @@ def test_hls(
     account.rmuuid = uuid4()
     assert client.get(hls + variant).status_code == 403
     assert call.await_count == 2
+
+
+@pytest.fixture
+def control(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Use a separate control connection for WebRTC session cleanup."""
+    session = MagicMock()
+    session.__aenter__.return_value = session
+    session.post.return_value.__aenter__.return_value.status = 200
+    monkeypatch.setattr(MediaMTXControl, "get_session", lambda self: session)
+    return session
+
+
+def test_upstream_body_errors(
+    client: TestClient, app_instance: FastAPI, control: MagicMock
+) -> None:
+    """Headers can arrive before a truncated playlist or a stalled SDP answer."""
+    result = app_instance.state.playback.request.return_value = MagicMock(status=200)
+    result.__aenter__.return_value = result
+    result.text = AsyncMock(side_effect=aiohttp.ClientPayloadError())
+    assert client.get(HLS + "index.m3u8").status_code == 502
+
+    result.status = 201
+    result.headers = {"ID": str(uuid4()), "Location": f"/{CAMERA}/whep/{uuid4()}"}
+    result.read = AsyncMock(side_effect=TimeoutError())
+    response = client.post(
+        WHEP, content=b"offer", headers={"Content-Type": "application/sdp"}
+    )
+    assert response.status_code == 502
+    assert control.post.call_args.args == (
+        f"/v3/webrtc/sessions/kick/{result.headers['ID']}",
+    )
+    result.read.assert_awaited_once()
 
 
 def test_restricted_upstream(client: TestClient, app_instance: FastAPI) -> None:
@@ -182,14 +217,21 @@ def test_restricted_upstream(client: TestClient, app_instance: FastAPI) -> None:
     assert client.get(HLS + "index.m3u8").status_code == 403
 
 
-@pytest.mark.parametrize("camera", [CAMERA, LONG_CAMERA])
-def test_whep(client: TestClient, app_instance: FastAPI, camera: str) -> None:
+@pytest.mark.parametrize(
+    "camera", [CAMERA, LONG_CAMERA, CAMERA + "/whep/cam", CAMERA + "/whip/cam"]
+)
+def test_whep(
+    client: TestClient,
+    app_instance: FastAPI,
+    camera: str,
+    control: MagicMock,
+) -> None:
     """Post the offer, return a local handle and release only the matching session."""
     whep = f"{PREFIX}/whep/{camera}/whep"
     session_id = str(uuid4())
     call = app_instance.state.playback.request
     result = call.return_value = MagicMock(
-        status=201, headers={"Location": f"/{camera}/whep/{session_id}"}
+        status=201, headers={"ID": session_id, "Location": f"/{camera}/whep/{uuid4()}"}
     )
     result.__aenter__.return_value = result
     result.read = AsyncMock(return_value=b"answer")
@@ -201,11 +243,39 @@ def test_whep(client: TestClient, app_instance: FastAPI, camera: str) -> None:
     location = response.headers["location"]
     assert location.startswith(whep + "/") and session_id not in location
     assert client.delete(location.replace("phone", "other")).status_code == 403
-    result.status = 204
+    control.post.assert_not_called()
     assert client.delete(location).status_code == 204
-    assert call.await_args.args == (
-        "DELETE",
-        f"https://127.0.0.1:9889/{camera}/whep/{session_id}",
+    assert control.post.call_args.args == (f"/v3/webrtc/sessions/kick/{session_id}",)
+    control.post.return_value.__aenter__.return_value.status = 404
+    assert client.delete(location).status_code == 204
+    control.post.return_value.__aenter__.return_value.status = 503
+    assert client.delete(location).status_code == 502
+    call.assert_awaited_once()
+
+
+def test_whep_revoked_during_setup(
+    client: TestClient,
+    account: User,
+    app_instance: FastAPI,
+    control: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Do not return the answer if the viewer lost access during negotiation."""
+    monkeypatch.setattr(
+        User, "by_username", AsyncMock(side_effect=[account, Deleted()])
+    )
+    result = app_instance.state.playback.request.return_value = MagicMock(
+        status=201,
+        headers={"ID": str(uuid4()), "Location": f"/{CAMERA}/whep/{uuid4()}"},
+    )
+    result.__aenter__.return_value = result
+    result.read = AsyncMock(return_value=b"answer")
+    response = client.post(
+        WHEP, content=b"offer", headers={"Content-Type": "application/sdp"}
+    )
+    assert response.status_code == 403
+    assert control.post.call_args.args == (
+        f"/v3/webrtc/sessions/kick/{result.headers['ID']}",
     )
 
 
