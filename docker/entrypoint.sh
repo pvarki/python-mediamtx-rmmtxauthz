@@ -13,17 +13,11 @@ fi
 # The UI reads the docs address from this file. Its guide links name the
 # public site, and the UI moves them under this address.
 : "${RMMTX_DOCS_BASE_URL:=https://docs.opendefence.fi}"
-case "$RMMTX_DOCS_BASE_URL" in
-  *[\"\\[:space:]]*)
-    echo "RMMTX_DOCS_BASE_URL must not hold quotes, backslashes or spaces" >&2
-    exit 1
-    ;;
-  http://* | https://*) ;;
-  *)
-    echo "RMMTX_DOCS_BASE_URL must be an http or https URL, got '$RMMTX_DOCS_BASE_URL'" >&2
-    exit 1
-    ;;
-esac
+base_url='^https?://([a-zA-Z0-9_][a-zA-Z0-9._-]*|\[[a-fA-F0-9:]+\])(:[0-9]+)?(/[^?#"\\[:space:]]*)?$'
+if [[ ! $RMMTX_DOCS_BASE_URL =~ $base_url ]]; then
+  echo "RMMTX_DOCS_BASE_URL needs an HTTP or HTTPS host and an optional path without a query or fragment" >&2
+  exit 1
+fi
 echo "{\"docsBaseUrl\": \"${RMMTX_DOCS_BASE_URL%/}\"}" >/ui_files/mtx/config.json
 
 set -e
