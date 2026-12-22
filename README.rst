@@ -4,6 +4,32 @@ rmmtxauthz
 
 Do HTTP based authz for MediaMTX
 
+Authenticated playback
+----------------------
+
+Expose only ``/api/v1/playback/`` on the consuming application's HTTPS host
+through the same trusted mTLS ingress as the direct user API. The service
+requires a provisioned MediaMTX user. Active users can read all streams under
+the current read policy. MediaMTX authorizes playback with the viewer's own
+credentials. The browser receives viewer-bound session handles.
+
+Playback requires ``MTLS_TRUST_L5D=true`` and a Linkerd peer listed in
+``MTLS_TRUSTED_INGRESS_IDENTITIES``. The ingress must strip client-supplied
+identity headers and forward ``Callsign-Valid: true`` with a ``Callsign`` matching
+the client certificate CN. Discovery and playback accept the same stream IDs
+up to 512 characters, excluding playlist, segment and session suffixes.
+
+* ``GET streams`` lists active stream IDs without credentials.
+* ``GET hls/{stream}/index.m3u8`` starts HLS playback with relative media URLs.
+* ``POST whep/{stream}/whep`` accepts a complete SDP offer. Delete the
+  returned same-origin session URL to stop. ICE media uses WebRTC directly.
+
+The MediaMTX TLS listeners must be reachable over loopback in the same pod.
+Their certificate must cover the hostname in ``RMMTX_API_URL``. The integration
+uses the configured HLS and WebRTC ports and the deployment's trusted CAs.
+The configured control API password must be a non-default secret shared by
+all workers. Rotating it invalidates existing playback handles.
+
 TLS migration
 -------------
 

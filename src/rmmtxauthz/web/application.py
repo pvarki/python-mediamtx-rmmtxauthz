@@ -1,26 +1,28 @@
 """FastAPI entrypoint"""
 
-from typing import AsyncGenerator
 import asyncio
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from libpvarki.logging import init_logging, add_trace_and_audit
 from libadvian.tasks import TaskMaster
+from libpvarki.logging import add_trace_and_audit, init_logging
 
 from rmmtxauthz import __version__
-from ..db.dbinit import init_db
+
 from ..config import RMMTXSettings
-from .usercrud import crudrouter
-from .mediamtx import mtxrouter
-from .instructions import router as irouter
-from .interop import interoprouter
-from .health import hrouter
-from .userdirect import userrouter
-from .userproxy import userrouterproxy
+from ..db.dbinit import init_db
 from .description import router as descriptionsrouter
 from .description import router_v2 as descriptionsrouterv2
+from .health import hrouter
+from .instructions import router as irouter
+from .interop import interoprouter
+from .mediamtx import mtxrouter
+from .playback import playback_router, playback_session
+from .usercrud import crudrouter
+from .userdirect import userrouter
+from .userproxy import userrouterproxy
 
 LOGGER = logging.getLogger(__name__)
 
@@ -28,12 +30,13 @@ LOGGER = logging.getLogger(__name__)
 @asynccontextmanager
 async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage lifespan stuff like DB initialization"""
-    _ = app
     LOGGER.debug("DB startup")
     await asyncio.gather(
         init_db(),
     )
-    yield None
+    async with playback_session() as session:
+        app.state.playback = session
+        yield None
     LOGGER.debug("Cleanup")
     await TaskMaster.singleton().stop_lingering_tasks()  # Make sure tasks get finished
 
@@ -50,6 +53,7 @@ def get_app_no_init() -> FastAPI:
     app.include_router(interoprouter, prefix="/api/v1/interop", tags=["interop"])
     app.include_router(crudrouter, prefix="/api/v1/users", tags=["users"])
     app.include_router(mtxrouter, prefix="/api/v1/mediamtx", tags=["mediamtx"])
+    app.include_router(playback_router, prefix="/api/v1/playback", tags=["playback"])
     app.include_router(userrouter, prefix="/api/v1/direct", tags=["directuser"])
     app.include_router(irouter, prefix="/api/v1", tags=["instructions"])
     app.include_router(descriptionsrouter, prefix="/api/v1", tags=["instructions"])

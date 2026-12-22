@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Self, Union
 import uuid
 import logging
@@ -48,9 +49,18 @@ class ORMBaseModel(SQLModel, table=False):
                 getpk = b64_to_uuid(ensure_utf8(pkin))
             except ValueError:
                 getpk = uuid.UUID(ensure_str(pkin))
+        return await cls._lookup(allow_deleted, pk=getpk)
+
+    @classmethod
+    async def _lookup(cls, allow_deleted: bool, **filters: str | uuid.UUID) -> Self:
+        """Create, query and close the synchronous session on the same worker."""
+
+        return await asyncio.to_thread(cls._query, allow_deleted, filters)
+
+    @classmethod
+    def _query(cls, allow_deleted: bool, filters: dict[str, str | uuid.UUID]) -> Self:
         with EngineWrapper.get_session() as session:
-            statement = select(cls).where(cls.pk == getpk)
-            obj = session.exec(statement).first()
+            obj = session.exec(select(cls).filter_by(**filters)).first()
         if not obj:
             raise NotFound()
         if obj.deleted and not allow_deleted:
