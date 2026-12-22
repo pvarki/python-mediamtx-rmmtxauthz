@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import aiohttp
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -140,7 +141,9 @@ def test_hls(
     assert args.kwargs["params"] == {"cookieCheck": "1"}
     assert not args.kwargs["allow_redirects"]
     result.text.return_value = f'#EXTM3U\n#EXT-X-MAP:URI="video_init.mp4?session={session_id}"\nvideo_seg0.mp4?session={session_id}\n'
-    response = client.get(hls + variant + "&_HLS_msn=3&_HLS_part=0&pass=ignored")
+    response = client.get(
+        hls + variant + "&_HLS_msn=3&_HLS_part=0&_HLS_skip=YES&pass=ignored"
+    )
     assert response.status_code == 200 and session_id not in response.text
     assert call.await_args.kwargs["params"] == {
         "session": session_id,
@@ -154,6 +157,23 @@ def test_hls(
     account.rmuuid = uuid4()
     assert client.get(hls + variant).status_code == 403
     assert call.await_count == 2
+
+
+def test_upstream_body_errors(client: TestClient, app_instance: FastAPI) -> None:
+    """Headers can arrive before a truncated playlist or a stalled SDP answer."""
+    result = app_instance.state.playback.request.return_value = MagicMock(status=200)
+    result.__aenter__.return_value = result
+    result.text = AsyncMock(side_effect=aiohttp.ClientPayloadError())
+    assert client.get(HLS + "index.m3u8").status_code == 502
+
+    result.status = 201
+    result.headers = {"ID": str(uuid4()), "Location": f"/{CAMERA}/whep/{uuid4()}"}
+    result.read = AsyncMock(side_effect=TimeoutError())
+    response = client.post(
+        WHEP, content=b"offer", headers={"Content-Type": "application/sdp"}
+    )
+    assert response.status_code == 502
+    result.read.assert_awaited_once()
 
 
 def test_restricted_upstream(client: TestClient, app_instance: FastAPI) -> None:
