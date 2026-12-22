@@ -2444,7 +2444,7 @@ wheels = [
 
 [[package]]
 name = "rmmtxauthz"
-version = "1.8.1+261222"
+version = "1.10.0+261222"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
