@@ -79,29 +79,25 @@ async def check_productuser(authreq: MTXAuthReq) -> Optional[Response]:
     return None
 
 
-def user_publish_path_rules(authreq: MTXAuthReq, dbuser: User) -> Optional[Response]:
-    """Rules for publishing"""
-    conf = RMMTXSettings.singleton()
-    path_prefix_matched = False
+def user_publish_path_rules(authreq: MTXAuthReq, dbuser: User) -> Response:
+    """Allow the user's stream and its subpaths."""
     if authreq.path is None:
         LOGGER.error("Path cannot be None")
         raise HTTPException(status_code=403)
-    for prefix in conf.user_paths:
-        if authreq.path.startswith(f"{prefix}/{dbuser.username}"):
-            path_prefix_matched = True
-            break
-    if not path_prefix_matched:
-        LOGGER.audit(  # type: ignore[attr-defined]
-            "{} is not allowed to {} on {}".format(
-                authreq.user, authreq.action, authreq.path
-            ),
-            extra=make_log_extra(authreq),
-        )
-        raise HTTPException(status_code=403)
-    return Response(status_code=204)
+    for prefix in RMMTXSettings.singleton().user_paths:
+        allowed = f"{prefix}/{dbuser.username}"
+        if authreq.path == allowed or authreq.path.startswith(f"{allowed}/"):
+            return Response(status_code=204)
+    LOGGER.audit(  # type: ignore[attr-defined]
+        "{} is not allowed to {} on {}".format(
+            authreq.user, authreq.action, authreq.path
+        ),
+        extra=make_log_extra(authreq),
+    )
+    raise HTTPException(status_code=403)
 
 
-def ro_rules(authreq: MTXAuthReq, dbuser: User) -> Optional[Response]:
+def ro_rules(authreq: MTXAuthReq, dbuser: User) -> Response:
     """Rules for using the read-only password for user"""
     # Only read/playback is allowed
     if authreq.action not in ("read", "playback"):
@@ -110,16 +106,7 @@ def ro_rules(authreq: MTXAuthReq, dbuser: User) -> Optional[Response]:
             extra=make_log_extra(authreq),
         )
         raise HTTPException(status_code=403)
-    # Use same path rules as for publish for the specific RO password
-    if resp := user_publish_path_rules(authreq, dbuser):
-        return resp
-    LOGGER.audit(  # type: ignore[attr-defined]
-        "read-only permissions check for {} fell through, deny-by-default".format(
-            authreq.user
-        ),
-        extra=make_log_extra(authreq),
-    )
-    raise HTTPException(status_code=403)
+    return user_publish_path_rules(authreq, dbuser)
 
 
 async def check_rmuser(authreq: MTXAuthReq) -> Optional[Response]:
@@ -150,17 +137,14 @@ async def check_rmuser(authreq: MTXAuthReq) -> Optional[Response]:
             raise HTTPException(status_code=403)
         # read-only rules
         if authreq.password == dbuser.stream_ro_password:
-            if resp := ro_rules(authreq, dbuser):
-                return resp
+            return ro_rules(authreq, dbuser)
 
         # User path based rules
         if authreq.action in ("read", "playback"):
             # Reads are allowed
             return Response(status_code=204)
         if authreq.action == "publish":
-            # Publishing has specific rules
-            if resp := user_publish_path_rules(authreq, dbuser):
-                return resp
+            return user_publish_path_rules(authreq, dbuser)
         # Checks fell through
         LOGGER.audit(  # type: ignore[attr-defined]
             "User permissions check for {} fell through, deny-by-default".format(

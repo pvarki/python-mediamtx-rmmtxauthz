@@ -195,6 +195,31 @@ def test_readonly_valid_path(
         assert resp.status_code == 204
 
 
+@pytest.mark.parametrize("action", ["publish", "read", "playback"])
+def test_callsign_is_a_complete_segment(
+    unauth_testclient: TestClient, valid_user: User, action: str
+) -> None:
+    """A longer callsign that starts with this user's name belongs to someone else."""
+    payload = {
+        "user": valid_user.username,
+        "password": valid_user.mtxpassword
+        if action == "publish"
+        else valid_user.stream_ro_password,
+        "action": action,
+    }
+    own = f"live/icu/{valid_user.username}"
+    for suffix, expected in (
+        ("", 204),
+        ("/camera", 204),
+        ("0", 403),
+        ("X/camera", 403),
+    ):
+        response = unauth_testclient.post(
+            "/api/v1/mediamtx/auth", json={**payload, "path": own + suffix}
+        )
+        assert response.status_code == expected
+
+
 def test_read_any_path(unauth_testclient: TestClient, valid_user: User) -> None:
     """Test that any path can be read"""
     for action in ("read", "playback"):
