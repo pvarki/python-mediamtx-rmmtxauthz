@@ -46,5 +46,7 @@ class MTXAuthReq(BaseModel):
         description="FIXME: Figure out what this actually means", default=None
     )
     query: Optional[str] = Field(
-        description="FIXME: Figure out what this actually means", default=None
+        description="Raw stream query string, which can include credentials",
+        default=None,
+        repr=False,
     )

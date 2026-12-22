@@ -21,6 +21,10 @@ def authreq_redact(authreq: MTXAuthReq) -> MTXAuthReq:
     copy = authreq.model_copy()
     if copy.password:
         copy.password = "REDACTED"  # nosec # pragma: allowlist secret
+    if copy.query:
+        copy.query = "REDACTED"
+    if copy.path:
+        copy.path = copy.path.partition("?")[0]
     return copy
 
 
@@ -88,11 +92,13 @@ def user_publish_path_rules(authreq: MTXAuthReq, dbuser: User) -> Response:
         allowed = f"{prefix}/{dbuser.username}"
         if authreq.path == allowed or authreq.path.startswith(f"{allowed}/"):
             return Response(status_code=204)
+    extra = make_log_extra(authreq)
     LOGGER.audit(  # type: ignore[attr-defined]
-        "{} is not allowed to {} on {}".format(
-            authreq.user, authreq.action, authreq.path
-        ),
-        extra=make_log_extra(authreq),
+        "%s is not allowed to %s on %s",
+        authreq.user,
+        authreq.action,
+        extra["authreq"]["path"],
+        extra=extra,
     )
     raise HTTPException(status_code=403)
 

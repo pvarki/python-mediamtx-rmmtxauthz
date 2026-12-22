@@ -60,11 +60,19 @@ def get_app_no_init() -> FastAPI:
     return app
 
 
+def redact_access_query(record: logging.LogRecord) -> bool:
+    """Uvicorn logs the request target as the third access log argument."""
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+    return True
+
+
 def get_app() -> FastAPI:
     """Returns the FastAPI application."""
     config = RMMTXSettings.singleton()
     loglevel = getattr(logging, config.log_level.upper(), 30)
     add_trace_and_audit()
     init_logging(loglevel)
-    LOGGER.debug("Active config: {}".format(config))
+    logging.getLogger("uvicorn.access").addFilter(redact_access_query)
     return get_app_no_init()
