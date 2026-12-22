@@ -13,13 +13,14 @@ import { Input } from "@/components/ui/input";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { WebcamPublisher } from "@/components/WebcamPublisher";
 import { useCredentials } from "@/hooks/useCredentials";
 import { useSrtPasswords } from "@/hooks/useSrtPasswords";
 import { docsUrl } from "@/lib/docs";
 import { getStreamDomain, maskStreamUrl } from "@/lib/stream-utils";
 import { Credentials, SrtPasswords } from "@/model/stream-config";
 
-type Tool = "opentak_icu" | "gopro" | "uastool" | "advanced";
+type Tool = "webcam" | "opentak_icu" | "gopro" | "uastool" | "advanced";
 
 interface BroadcastWizardProps {
   open: boolean;
@@ -27,6 +28,11 @@ interface BroadcastWizardProps {
 }
 
 const TOOLS: { id: Tool; nameKey: string; descKey: string }[] = [
+  {
+    id: "webcam",
+    nameKey: "broadcast.webcam",
+    descKey: "broadcast.webcam_desc",
+  },
   {
     id: "opentak_icu",
     nameKey: "broadcast.opentak_icu",
@@ -138,6 +144,13 @@ function WizardContent() {
         </p>
       )}
 
+      {credentials && selectedTool === "webcam" && (
+        <WebcamPublisher
+          key={credentials.username}
+          credentials={credentials}
+          domain={currentDomain}
+        />
+      )}
       {credentials && selectedTool === "opentak_icu" && (
         <OpenTakIcuGuide credentials={credentials} domain={currentDomain} />
       )}
@@ -244,7 +257,11 @@ function UasToolStoreBadge() {
   );
 }
 
-function GuideLink({ toolKey }: { toolKey: Exclude<Tool, "advanced"> }) {
+function GuideLink({
+  toolKey,
+}: {
+  toolKey: Exclude<Tool, "advanced" | "webcam">;
+}) {
   const { t } = useTranslation(PRODUCT_SHORTNAME);
   const guideUrl = docsUrl(t(`broadcast.${toolKey}_guide_url`));
 
