@@ -30,6 +30,9 @@ uses the configured HLS and WebRTC ports and the deployment's trusted CAs.
 The configured control API password must be a non-default secret shared by
 all workers. Rotating it invalidates existing playback handles.
 
+The proxy uses the WHEP response's ``ID`` header to stop WebRTC playback
+through the MediaMTX control API. MediaMTX 1.22.1 supports this operation.
+
 TLS migration
 -------------
 
