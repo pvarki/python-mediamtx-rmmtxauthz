@@ -9,7 +9,7 @@ from rmmtxauthz.web.application import redact_access_query
 
 def test_version() -> None:
     """Make sure version matches expected"""
-    assert __version__ == "1.8.1+261222"
+    assert __version__ == "1.10.0+261222"
 
 
 def test_config() -> None:

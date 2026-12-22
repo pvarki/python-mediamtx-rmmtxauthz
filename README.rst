@@ -4,6 +4,26 @@ rmmtxauthz
 
 Do HTTP based authz for MediaMTX
 
+Browser webcam
+--------------
+
+Choose **Start Broadcasting** → **Webcam** → **Preview camera**. The preview
+stays local until you start broadcasting. The microphone defaults to off.
+Stop, Back and closing the wizard all release the camera and microphone.
+
+The UI publishes H.264 video and optional Opus audio to
+``live/ipcam/<callsign>/webcam``. Serve the UI over HTTPS. On the MediaMTX
+host, allow the UI origin for WebRTC, expose HTTPS on TCP 9889 for WHIP
+and ``/publisher.js``, and advertise a reachable ICE address on UDP 8189.
+The host page's content security policy must allow scripts and connections
+to that HTTPS origin.
+
+The UI verifies the integrity of MediaMTX 1.22.1's ``publisher.js``. When
+upgrading MediaMTX, review changes to that helper and update its SHA-384
+digest in ``ui/src/lib/whip.ts`` if its contents changed. Run
+``node --test ui/tests/whip.test.mjs`` with Node 24 and check a live broadcast
+from a second browser.
+
 TLS migration
 -------------
 
