@@ -17,6 +17,12 @@ const compat = new FlatCompat({
 
 module.exports = defineConfig([
   {
+    files: ["tests/**/*.mjs"],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    ignores: ["tests/**/*.mjs"],
     languageOptions: {
       globals: {
         ...globals.browser,
