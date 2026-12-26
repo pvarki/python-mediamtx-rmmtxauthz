@@ -23,6 +23,8 @@ jobs:
       - uses: pvarki/config-ci-library/.github/actions/setup-typescript@main
         with:
           working-directory: ui
+          node-version: "24"
+          pnpm-version: "11"
       - name: Do pre-commit checks
         run: |
           uv run prek run --all-files
