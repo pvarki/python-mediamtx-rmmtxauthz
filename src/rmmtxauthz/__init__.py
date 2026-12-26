@@ -1,3 +1,3 @@
 """Do HTTP based authz for MediaMTX"""
 
-__version__ = "1.8.1+261222"  # NOTE Use `bump-my-version` to bump versions correctly
+__version__ = "1.8.2+261227"  # NOTE Use `bump-my-version` to bump versions correctly
