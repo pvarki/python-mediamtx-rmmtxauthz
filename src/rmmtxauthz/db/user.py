@@ -13,7 +13,6 @@ from sqlmodel import Field, select
 
 from .base import ORMBaseModel
 from .engine import EngineWrapper
-from .errors import NotFound, Deleted
 
 LOGGER = logging.getLogger(__name__)
 
@@ -51,28 +50,14 @@ class User(ORMBaseModel, table=True):
     @classmethod
     async def by_username(cls, username: str, allow_deleted: bool = False) -> Self:
         """Get by username"""
-        with EngineWrapper.get_session() as session:
-            statement = select(cls).where(cls.username == username)
-            obj = session.exec(statement).first()
-        if not obj:
-            raise NotFound()
-        if obj.deleted and not allow_deleted:
-            raise Deleted()
-        return obj
+        return await cls._lookup(allow_deleted, username=username)
 
     @classmethod
     async def by_rmuuid(
         cls, rmuuid: str | uuid.UUID, allow_deleted: bool = False
     ) -> Self:
-        """Get by username"""
-        with EngineWrapper.get_session() as session:
-            statement = select(cls).where(cls.rmuuid == rmuuid)
-            obj = session.exec(statement).first()
-        if not obj:
-            raise NotFound()
-        if obj.deleted and not allow_deleted:
-            raise Deleted()
-        return obj
+        """Get by RASENMAEHER user UUID"""
+        return await cls._lookup(allow_deleted, rmuuid=rmuuid)
 
     @classmethod
     async def list(
