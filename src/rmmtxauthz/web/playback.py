@@ -4,7 +4,8 @@ import base64
 import hmac
 import re
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -28,6 +29,15 @@ SEGMENT = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._~-]+")
 HLS_FILE = re.compile(r"[a-zA-Z0-9_-]+\.(?:m3u8|mp4|ts)")
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 URI = re.compile(r'(?m)^(?!#)(\S+)|\bURI="([^"]*)"')
+
+
+@contextmanager
+def mediamtx_errors() -> Iterator[None]:
+    """Report a failed MediaMTX request or response read as a gateway error."""
+    try:
+        yield
+    except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError) as exc:
+        raise HTTPException(502) from exc
 
 
 def playback_session() -> aiohttp.ClientSession:
@@ -78,10 +88,8 @@ def valid_path(path: str) -> bool:
 async def streams(user: Viewer, response: Response) -> list[str]:
     """All active RM users may read all paths under check_rmuser's read policy."""
     response.headers.update(PRIVATE)
-    try:
+    with mediamtx_errors():
         paths = await MediaMTXControl.singleton().list_paths()
-    except (aiohttp.ClientError, TimeoutError) as exc:
-        raise HTTPException(502) from exc
     return sorted(
         item["name"]
         for item in paths
@@ -125,7 +133,7 @@ async def upstream(
     if "range" in request.headers and protocol == "hls":
         headers["Range"] = request.headers["range"]
     client: aiohttp.ClientSession = request.app.state.playback
-    try:
+    with mediamtx_errors():
         result = await client.request(
             request.method,
             f"https://127.0.0.1:{listener.port}/{path}",
@@ -136,8 +144,6 @@ async def upstream(
             headers=headers,
             allow_redirects=False,
         )
-    except (aiohttp.ClientError, TimeoutError) as exc:
-        raise HTTPException(502) from exc
     if result.status not in (200, 201, 204, 206):
         result.release()
         if result.status in (401, 403):
@@ -192,10 +198,11 @@ async def hls(request: Request, user: Viewer, stream: str, filename: str) -> Res
         token = None
     elif token:
         params = {"session": open_session(key, token)}
-        for name in ("_HLS_msn", "_HLS_part", "_HLS_skip"):
+        # Delta playlists can skip startup gaps that we removed from the previous playlist.
+        for name in ("_HLS_msn", "_HLS_part"):
             if name in request.query_params:
                 value = request.query_params[name]
-                if not re.fullmatch(r"[0-9]{1,20}|YES|v2", value):
+                if not re.fullmatch(r"[0-9]{1,20}", value):
                     raise HTTPException(400)
                 params[name] = value
     else:
@@ -203,7 +210,8 @@ async def hls(request: Request, user: Viewer, stream: str, filename: str) -> Res
     result = await upstream(request, user, "hls", f"{stream}/{filename}", params)
     if filename.endswith(".m3u8"):
         async with result:
-            content = playlist(await result.text(), key, token)
+            with mediamtx_errors():
+                content = playlist(await result.text(), key, token)
             return Response(
                 content, headers=PRIVATE, media_type="application/vnd.apple.mpegurl"
             )
@@ -218,6 +226,20 @@ async def hls(request: Request, user: Viewer, stream: str, filename: str) -> Res
         headers=PRIVATE | headers,
         media_type=result.content_type,
     )
+
+
+async def stop_webrtc(session_id: str) -> None:
+    """Stop by ID because MediaMTX can mistake /whep/ in a stream name for the endpoint."""
+    with mediamtx_errors():
+        async with MediaMTXControl.singleton().get_session() as session:
+            async with session.post(
+                f"/v3/webrtc/sessions/kick/{session_id}",
+                timeout=aiohttp.ClientTimeout(total=10),
+                raise_for_status=False,
+                allow_redirects=False,
+            ) as resp:
+                if resp.status not in (200, 404):
+                    raise HTTPException(502)
 
 
 @playback_router.post("/whep/{stream:path}/whep")
@@ -236,13 +258,21 @@ async def whep(request: Request, user: Viewer, stream: str) -> Response:
     async with await upstream(
         request, user, "webrtc", f"{stream}/whep", {}, bytes(offer)
     ) as result:
-        session_id = result.headers.get("Location", "").split("?")[0].rsplit("/", 1)[-1]
+        session_id = result.headers.get("ID", "")
         if result.status != 201 or not SESSION.fullmatch(session_id):
             raise HTTPException(502)
+        try:
+            with mediamtx_errors():
+                answer = await result.read()
+            # Revocation can finish before MediaMTX associates the session with its viewer.
+            await viewer(request)
+        except HTTPException:
+            await stop_webrtc(session_id)
+            raise
         token = key.encrypt(session_id.encode()).decode()
         headers = PRIVATE | {"Location": f"{request.url.path}/{token}"}
         return Response(
-            await result.read(),
+            answer,
             status_code=201,
             headers=headers,
             media_type="application/sdp",
@@ -250,14 +280,10 @@ async def whep(request: Request, user: Viewer, stream: str) -> Response:
 
 
 @playback_router.delete("/whep/{stream:path}/whep/{token}")
-async def close_whep(
-    request: Request, user: Viewer, stream: str, token: str
-) -> Response:
+async def close_whep(user: Viewer, stream: str, token: str) -> Response:
     """Release a WHEP session owned by this viewer."""
     if not valid_path(stream):
         raise HTTPException(404)
     session_id = open_session(session_key(user, stream, "webrtc"), token)
-    async with await upstream(
-        request, user, "webrtc", f"{stream}/whep/{session_id}", {}
-    ):
-        return Response(status_code=204, headers=PRIVATE)
+    await stop_webrtc(session_id)
+    return Response(status_code=204, headers=PRIVATE)
